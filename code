@@ -1,0 +1,55 @@
+def padding(data, rotation_axis, pad_factor=3.0):
+    """
+    data: (n_proj, n_det_rows, n_det_cols)
+    rotation_axis: центр вращения в координатах исходной проекции (по X)
+    pad_factor: во сколько раз увеличить размер по X (например, 3 или 4)
+    """
+    n_proj, n_rows, N = data.shape
+    new_N = int(pad_factor * N)
+    pad_left = (new_N - N) // 2  # сколько добавляем слева/справа
+
+    data_pad = np.zeros((n_proj, n_rows, new_N), dtype="float32")
+
+    # кладём исходные данные в центр
+    data_pad[:, :, pad_left:pad_left + N] = data
+
+    # дублируем крайние столбцы, чтобы не было резкого обрыва
+    data_pad[:, :, :pad_left] = data[:, :, :1]
+    data_pad[:, :, pad_left + N:] = data[:, :, -1:]
+
+    # сдвигаем центр вращения
+    rot_center_padded = rotation_axis + pad_left
+
+    return data_pad, rot_center_padded
+
+
+def unpadding(rec, N):
+    """
+    rec: реконструкция из pad'нутых данных (n_slices, new_N, new_N)
+    N: исходный размер по X/Y
+    """
+    _, H, W = rec.shape
+    pad_left = (W - N) // 2
+    rec = rec[:, pad_left:pad_left + N, pad_left:pad_left + N]
+    return rec
+
+
+def reconstruct(proj, theta, center, pad_factor=3.0):
+    """
+    proj: (n_proj, n_det_rows, n_det_cols)
+    theta: углы
+    center: центр вращения в исходных координатах
+    pad_factor: во сколько раз увеличить размер по X (3.0, 4.0 и т.п.)
+    """
+    N = proj.shape[2]
+
+    proj_padded, center_padded = padding(proj, center, pad_factor=pad_factor)
+
+    recon_padded = tomopy.recon(
+        proj_padded, theta, center=center_padded,
+        algorithm='gridrec', filter_name='shepp',
+        sinogram_order=False
+    )
+
+    recon = unpadding(recon_padded, N)
+    return recon
